@@ -74,6 +74,14 @@ namespace KvmLite
             SendInput(1, new[] { i }, InputSize);
         }
 
+        // types one character directly, whatever the keyboard layout
+        public static void Unicode(char ch, bool up)
+        {
+            var i = new INPUT { type = 1 };
+            i.u.ki = new KEYBDINPUT { wVk = 0, wScan = ch, dwFlags = 4u | (up ? KEYEVENTF_KEYUP : 0) };
+            SendInput(1, new[] { i }, InputSize);
+        }
+
         public static void TapVk(ushort vk) { Key(vk, 0, false, false); Key(vk, 0, false, true); }
 
         public static bool Toggled(int vk) { return (GetKeyState(vk) & 1) != 0; }

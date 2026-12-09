@@ -209,6 +209,10 @@ namespace KvmLite
         public int MaxTransferMB = 100, EdgeDelayMs = 0, CornerPx = 0;
         public bool DoubleTap = false, NoSwitchWhileButton = true, DimInactive = false, HideCursor = true,
                     KeepAwake = true, SyncLocks = true;
+        // Deskflow / Synergy / Barrier compatibility (Mac and Linux)
+        public bool DfServe = false, DfTls = true;
+        public string DfJoin = "", DfTrusted = "";
+        public int DfPort = 24800;
         // legacy v1 two-PC setting, migrated into the layout
         public string LegacyEdge = "";
 
@@ -258,6 +262,11 @@ namespace KvmLite
                         case "hidecursor": s.HideCursor = b; break;
                         case "keepawake": s.KeepAwake = b; break;
                         case "synclocks": s.SyncLocks = b; break;
+                        case "dfserve": s.DfServe = b; break;
+                        case "dftls": s.DfTls = b; break;
+                        case "dfjoin": s.DfJoin = Encoding.UTF8.GetString(Convert.FromBase64String(v)); break;
+                        case "dftrusted": s.DfTrusted = v; break;
+                        case "dfport": if (n > 0 && n < 65536) s.DfPort = n; break;
                         case "password":
                             try { s.Password = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser)); } catch { }
                             break;
@@ -279,7 +288,8 @@ namespace KvmLite
                 "clipboard=" + B(ShareClipboard), "files=" + B(ShareFiles), "autostart=" + B(AutoStart), "starthidden=" + B(StartHidden),
                 "maxmb=" + MaxTransferMB, "edgedelay=" + EdgeDelayMs, "corner=" + CornerPx, "doubletap=" + B(DoubleTap),
                 "nobuttonswitch=" + B(NoSwitchWhileButton), "dim=" + B(DimInactive), "hidecursor=" + B(HideCursor),
-                "keepawake=" + B(KeepAwake), "synclocks=" + B(SyncLocks), "password=" + pw
+                "keepawake=" + B(KeepAwake), "synclocks=" + B(SyncLocks), "password=" + pw,
+                "dfserve=" + B(DfServe), "dftls=" + B(DfTls), "dfjoin=" + B64(DfJoin), "dftrusted=" + DfTrusted, "dfport=" + DfPort
             };
             try { File.WriteAllLines(PortablePath, lines); return; } catch { }
             Directory.CreateDirectory(Path.GetDirectoryName(AppDataPath));

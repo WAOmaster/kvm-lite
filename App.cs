@@ -80,6 +80,7 @@ namespace KvmLite
             }
             AddStaticFromLayout();
             net.Start();
+            StartDeskflow();
 
             Geo.Refresh();
             mouseProc = MouseHook; keyProc = KeyHook;
@@ -97,6 +98,7 @@ namespace KvmLite
         {
             if (mouseHook != IntPtr.Zero) { Native.UnhookWindowsHookEx(mouseHook); mouseHook = IntPtr.Zero; }
             if (keyHook != IntPtr.Zero) { Native.UnhookWindowsHookEx(keyHook); keyHook = IntPtr.Zero; }
+            StopDeskflow();
             lock (state) { ReleaseInjected(); mode = Mode.Local; target = null; controller = null; catcherArmed = false; }
             Interlocked.Increment(ref clipGen);   // cancels clipboard transfers
             var n = net; net = null;
@@ -338,20 +340,22 @@ namespace KvmLite
             foreach (var e in Edges)
             {
                 if (!Geo.AtEdge(pt, e)) continue;
-                var p = PeerFor(lay.Neighbor(cfg.Name, e));
-                if (p == null) continue;
+                var n = lay.Neighbor(cfg.Name, e);
+                var p = PeerFor(n);
+                var ds = p == null ? DfFor(n) : null;
+                if (p == null && ds == null) continue;
                 any = true;
                 if (!atEdge) { atEdge = true; edgeSince = Now; tapOk = Now - lastEdgeTap < 600; lastEdgeTap = Now; }
                 if (Geo.InCorner(pt, cfg.CornerPx)) return false;
                 if (localButtons.Count > 0)
                 {
-                    if (cfg.ShareFiles && localButtons.Count == 1 && localButtons.Contains(0)) { ArmCatcher(pt, e, p); return false; }
+                    if (cfg.ShareFiles && p != null && localButtons.Count == 1 && localButtons.Contains(0)) { ArmCatcher(pt, e, p); return false; }
                     if (cfg.NoSwitchWhileButton) return false;
                 }
                 if (cfg.DoubleTap && !tapOk) return false;
                 if (Now - edgeSince < cfg.EdgeDelayMs) return false;
                 atEdge = false;
-                EnterPeer(p, e, Geo.Fraction(pt, e));
+                if (p != null) EnterPeer(p, e, Geo.Fraction(pt, e)); else EnterDf(ds, e, Geo.Fraction(pt, e));
                 return true;
             }
             if (!any) atEdge = false;
@@ -362,6 +366,7 @@ namespace KvmLite
         void EnterPeer(Peer p, Edge? travel, float frac)
         {
             byte appear = travel.HasValue ? (byte)Geo.Opposite(travel.Value) : Proto.CenterEdge;
+            DfLeaveTarget();
             SendEnter(p, appear, frac);
             if (mode != Mode.Controlling) { park = Geo.Center(); Native.SetCursorPos(park.X, park.Y); }
             mode = Mode.Controlling;
@@ -385,6 +390,7 @@ namespace KvmLite
         void GoHome(Point? place)
         {
             if (target != null && net != null) net.SendReliable(target, Proto.ChControl, Proto.Release, null);
+            DfLeaveTarget();
             target = null;
             mode = Mode.Local;
             if (place.HasValue) Native.SetCursorPos(place.Value.X, place.Value.Y);
@@ -393,8 +399,9 @@ namespace KvmLite
 
         void SwitchTo(Peer p)
         {
-            if (p == target) return;
-            if (target != null) net.SendReliable(target, Proto.ChControl, Proto.Release, null);
+            if (p == target && dfTarget == null) return;
+            DfLeaveTarget();
+            if (target != null && target != p) net.SendReliable(target, Proto.ChControl, Proto.Release, null);
             target = p;
             SendEnter(p, Proto.CenterEdge, 0.5f);
             UpdateVisuals();
@@ -403,7 +410,9 @@ namespace KvmLite
         // caller holds state. Someone touched this PC's own mouse while another PC was driving it.
         void Takeback()
         {
+            DfReleaseKeys();
             ReleaseInjected();
+            dfDriving = false;
             var c = controller;
             controller = null;
             mode = Mode.Local;
@@ -413,6 +422,7 @@ namespace KvmLite
 
         void ForwardMouse(int msg, Native.MSLLHOOKSTRUCT ms, Point pt, int btn)
         {
+            if (dfTarget != null) { DfForwardMouse(msg, ms, pt, btn); return; }
             var t = target;
             if (t == null) return;
             if (msg == Native.WM_MOUSEMOVE)
@@ -456,6 +466,7 @@ namespace KvmLite
                             if (mode == Mode.Controlling)
                             {
                                 if (up && localKeys.Remove(vk)) return Native.CallNextHookEx(keyHook, nCode, wParam, lParam);
+                                if (dfTarget != null) { DfForwardKey(vk, kb.scanCode, (kb.flags & 1) != 0, up); return (IntPtr)1; }
                                 var t = target;
                                 if (t != null)
                                 {
@@ -479,6 +490,7 @@ namespace KvmLite
 
         void TrackModifiers(uint vk, bool up)
         {
+            TrackDfModifiers(vk, up);
             if (vk == 0xA2 || vk == 0xA3 || vk == 0x11) ctrlDown = !up;
             else if (vk == 0xA4 || vk == 0xA5 || vk == 0x12) altDown = !up;
             else if (vk == 0xA0 || vk == 0xA1 || vk == 0x10) shiftDown = !up;
@@ -496,7 +508,14 @@ namespace KvmLite
                 var e = list[n];
                 if (IsSelf(e)) { if (mode == Mode.Controlling) GoHome(Geo.Center()); return true; }
                 var p = PeerFor(e);
-                if (p == null) { LogLine(e.Name + " is not connected."); return true; }
+                if (p == null)
+                {
+                    var ds = DfFor(e);
+                    if (ds == null) { LogLine(e.Name + " is not connected."); return true; }
+                    if (mode == Mode.Controlled) Takeback();
+                    EnterDf(ds, null, 0.5f);
+                    return true;
+                }
                 if (mode == Mode.Controlled) Takeback();
                 if (mode == Mode.Controlling) SwitchTo(p); else EnterPeer(p, null, 0.5f);
                 return true;
@@ -549,6 +568,8 @@ namespace KvmLite
                         {
                             if (mode == Mode.Controlling && target != null && target != peer)
                                 net.SendReliable(target, Proto.ChControl, Proto.Release, null);   // both pushed at once: the newcomer wins
+                            DfLeaveTarget();
+                            if (dfDriving) { DfReleaseKeys(); dfDriving = false; }
                             target = null;
                             controller = peer;
                             mode = Mode.Controlled;
@@ -616,7 +637,9 @@ namespace KvmLite
                             else
                             {
                                 var dp = PeerFor(dest);
+                                var ds = dp == null ? DfFor(dest) : null;
                                 if (dp != null) { target = dp; SendEnter(dp, (byte)Geo.Opposite(e), frac); }
+                                else if (ds != null) EnterDf(ds, e, frac);
                                 else SendEnter(peer, (byte)e, frac);   // nothing reachable there: bounce back
                             }
                         }
@@ -741,6 +764,7 @@ namespace KvmLite
             string h = ClipHash(text, rtf, html, png, files);
             if (h == lastClipHash) return;
             lastClipHash = h;
+            DfShareClipboard(text, html, d);
             var peers = net.Connected;
             if (peers.Length == 0) return;
             int gen = Interlocked.Increment(ref clipGen);

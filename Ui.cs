@@ -102,7 +102,7 @@ namespace KvmLite
             if ((cfg.AutoStart || startHidden) && cfg.Password.Length >= 6) StartSharing();
         }
 
-        void OnDisplayChanged(object s, EventArgs e) { Geo.Refresh(); }
+        void OnDisplayChanged(object s, EventArgs e) { Geo.Refresh(); var l = dfLink; if (l != null) l.SendInfo(); }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.AddClipboardFormatListener(Handle); }
 
@@ -223,6 +223,11 @@ namespace KvmLite
                 foreach (var p in n.Peers)
                     if (p.Name.Length > 0 && !list.Any(x => string.Equals(x.Item1, p.Name, StringComparison.OrdinalIgnoreCase)))
                         list.Add(Tuple.Create(p.Name, p.EP.Address.ToString(), n.IsConnected(p)));
+            var h = dfHost;
+            if (h != null)
+                foreach (var s in h.Screens)
+                    if (!list.Any(x => string.Equals(x.Item1, s.Name, StringComparison.OrdinalIgnoreCase)))
+                        list.Add(Tuple.Create(s.Name, "Deskflow", true));
             foreach (var e in layout.Entries)
                 if (e.Name.Length > 0 && !list.Any(x => string.Equals(x.Item1, e.Name, StringComparison.OrdinalIgnoreCase)))
                     list.Add(Tuple.Create(e.Name, e.Address, false));
@@ -267,6 +272,27 @@ namespace KvmLite
             Chk("Dim this PC's screens", cfg.DimInactive, v => cfg.DimInactive = v);
             Chk("Hide this PC's pointer", cfg.HideCursor, v => cfg.HideCursor = v);
             Chk("Match Caps Lock and Num Lock on the other PC", cfg.SyncLocks, v => cfg.SyncLocks = v);
+
+            Head("Mac and Linux (Deskflow, Synergy, Barrier) - applies at next Start");
+            t.Controls.Add(L("Join a Deskflow PC (its address):"));
+            var tbJoin = new TextBox { Text = cfg.DfJoin, Width = 220 };
+            tbJoin.TextChanged += delegate { cfg.DfJoin = tbJoin.Text.Trim(); save(); };
+            t.Controls.Add(tbJoin);
+            Span(t, new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText,
+                Text = "This PC becomes a screen of that Deskflow PC. In Deskflow, add a screen named exactly \"" + cfg.Name + "\". Needs no admin and no firewall change." });
+            Chk("Let Deskflow PCs connect to this PC (port " + cfg.DfPort + "; Windows may ask an administrator to allow it - install-admin.cmd does)", cfg.DfServe, v => cfg.DfServe = v);
+            Chk("Encrypt Deskflow connections (TLS) - must match Deskflow's own setting", cfg.DfTls, v => cfg.DfTls = v);
+            var dfButtons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
+            var btnFp = new Button { Text = "Show this PC's fingerprint", AutoSize = true };
+            btnFp.Click += delegate
+            {
+                try { using (var c = DfTls.LoadOrCreate()) MessageBox.Show(this, "Deskflow will ask you to confirm this fingerprint:\r\n\r\n" + DfTls.Pretty(DfTls.Fingerprint(c)), "KvmLite"); }
+                catch (Exception ex) { MessageBox.Show(this, "Could not create the certificate: " + ex.Message); }
+            };
+            var btnForget = new Button { Text = "Forget trusted Deskflow PCs", AutoSize = true };
+            btnForget.Click += delegate { cfg.DfTrusted = ""; dfRefused.Clear(); save(); LogLine("Forgot all trusted Deskflow PCs."); };
+            dfButtons.Controls.AddRange(new Control[] { btnFp, btnForget });
+            Span(t, dfButtons);
 
             Head("Other");
             Chk("Keep this PC awake while I'm working on another PC", cfg.KeepAwake, v => cfg.KeepAwake = v);
@@ -359,6 +385,20 @@ namespace KvmLite
                     if (!up) it.ForeColor = SystemColors.GrayText;
                     lvPeers.Items.Add(it);
                 }
+            var dh = dfHost;
+            if (dh != null)
+                foreach (var s in dh.Screens)
+                {
+                    int idx = order.FindIndex(e => string.Equals(e.Name, s.Name, StringComparison.OrdinalIgnoreCase));
+                    lvPeers.Items.Add(new ListViewItem(new[] { s.Name, "Deskflow", "Connected", idx >= 0 && idx < 8 ? "Ctrl+Alt+F" + (idx + 1) : "" }));
+                }
+            var dl = dfLink;
+            if (dl != null)
+            {
+                var it = new ListViewItem(new[] { "Deskflow PC", cfg.DfJoin.Trim(), dl.Connected ? "Joined" : "Waiting...", "" });
+                if (!dl.Connected) it.ForeColor = SystemColors.GrayText;
+                lvPeers.Items.Add(it);
+            }
             lvPeers.EndUpdate();
             if (layoutEditor != null) layoutEditor.Invalidate();
         }
@@ -385,7 +425,13 @@ namespace KvmLite
             Ui(() =>
             {
                 Mode m; string who; bool locked, game;
-                lock (state) { m = mode; who = m == Mode.Controlling && target != null ? target.Label : m == Mode.Controlled && controller != null ? controller.Label : ""; locked = lockedToScreen; game = gameMode; }
+                lock (state)
+                {
+                    m = mode;
+                    who = m == Mode.Controlling && target != null ? target.Label : m == Mode.Controlling && dfTarget != null ? dfTarget.Name + " (Deskflow)"
+                        : m == Mode.Controlled && controller != null ? controller.Label : m == Mode.Controlled && dfDriving ? "the Deskflow PC" : "";
+                    locked = lockedToScreen; game = gameMode;
+                }
                 string extra = (locked ? "  [locked to screen]" : "") + (game ? "  [game mode]" : "");
                 if (m == Mode.Controlling) SetStatus("Driving " + who + "  (Scroll Lock = back)" + extra);
                 else if (m == Mode.Controlled) SetStatus("Being driven by " + who);

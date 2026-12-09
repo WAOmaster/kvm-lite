@@ -21,6 +21,7 @@ Deskflow, Input Leap and Barrier need an admin install and a Windows service. Mo
 | **Comfort** | The pointer on the PC you're not using is hidden. Optionally that PC's screens are dimmed. Caps Lock and Num Lock match. PCs stay awake while you work on another one. |
 | **Game mode** | Raw mouse movement for games and 3D apps. The pointer stays on that screen. |
 | **Easy setup** | Pairing code generator, **Find PCs** on the local network, start with Windows, start hidden in the tray. |
+| **Mac and Linux** | Through Deskflow: Mac/Linux PCs running Deskflow, Synergy or Barrier can join, and KvmLite can join them. |
 | **Secure** | Encrypted (AES) and authenticated (HMAC-SHA256) with the pairing code. A PC with the wrong code can't connect. Received files can't escape their folder. |
 | **No admin** | Runs as a normal user, with no install, service or registry changes. It's built with the compiler that ships with Windows. |
 
@@ -88,20 +89,30 @@ What still can't be controlled, even with the admin install:
 - Some company networks block traffic between PCs on the same network. Then nothing short of an IT change will connect them.
 - Windows only for now (see below).
 
-## Mac and Linux
+## Mac and Linux (through Deskflow)
 
-There are two ways Mac and Linux PCs could join:
+KvmLite speaks the [Deskflow](https://github.com/deskflow/deskflow) protocol, so Mac and Linux PCs running Deskflow (or Synergy 1.x / Barrier / Input Leap) can share with it. Set it up in **Options -> Mac and Linux**, then press Start.
 
-1. **Talk to Deskflow (recommended next step).** [Deskflow](https://github.com/deskflow/deskflow) runs on Mac and Linux and its [protocol is documented](https://deskflow.github.io/deskflow/protocol_reference.html): TCP port 24800 with TLS. If KvmLite learned that protocol, a Mac or Linux PC running Deskflow could share with KvmLite PCs.
-   - When KvmLite *connects out* to a Deskflow PC, it still needs no admin.
-   - When a Deskflow PC connects *in* to a KvmLite PC, that Windows PC needs the firewall rule from the admin install.
-   - Text and picture clipboard work through Deskflow. File copy doesn't, because Deskflow doesn't support it.
-2. **Native KvmLite for Mac and Linux.** This means rewriting the input parts for each system:
-   - **macOS:** needs the user to grant the Accessibility permission (not admin).
-   - **Linux on X11:** straightforward.
-   - **Linux on Wayland:** depends on desktop portals and libei.
+**Join a Deskflow PC (no admin needed).** Use this when the Mac or Linux PC is the one whose keyboard you use.
+1. On the Mac/Linux PC, run Deskflow as the server. In its screen layout, add a screen named exactly like this Windows PC (the name on KvmLite's Connect tab).
+2. In KvmLite, type the Deskflow PC's address in **Join a Deskflow PC**.
+3. Press Start. Both sides ask you to confirm each other's security fingerprint once.
+KvmLite only connects *out*, so no firewall change and no admin are needed.
 
-   Much more work, but it would keep all features, including files and the no-admin network trick.
+**Let Deskflow PCs connect to this PC.** Use this when this Windows PC's keyboard drives a Mac or Linux PC.
+1. Tick **Let Deskflow PCs connect to this PC** (port 24800).
+2. On the Mac/Linux PC, run Deskflow as a client and point it at this PC's address.
+3. The Mac/Linux PC appears on the Screens tab. Drag it to where it really sits. Ctrl+Alt+F1-F8 work for it too.
+Windows has to let other PCs connect in on port 24800. Allowing that needs an administrator once (`install-admin.cmd` does it).
+
+**What works with Deskflow PCs:** mouse, keyboard (letters are sent as characters, so different keyboard layouts work), wheel, Caps/Num Lock, and clipboard text, formatted text (HTML) and pictures. TLS encryption with fingerprint checks is on by default. Turn it off only if Deskflow has it off.
+
+**What doesn't:**
+- Copying or dragging files to or from Deskflow PCs. Deskflow itself doesn't support it.
+- A Deskflow PC can only be reached from the KvmLite PC it is connected to.
+- Game mode sends raw movement, so it depends on Deskflow's relative-mouse support on that PC.
+
+A native Mac/Linux version of KvmLite (keeping file transfer and the no-admin trick) would mean rewriting the input parts for each system. It is not planned yet.
 
 ## Self-test
 
@@ -118,6 +129,7 @@ What it checks:
 - the layout logic
 - clipboard and file packages, including refusing a package that tries to write outside its folder
 - the screen-edge logic
+- Deskflow compatibility: exact message bytes from Deskflow's protocol reference, key and clipboard conversion, a TLS client/server link (handshake, input, 1.2 MB clipboard in chunks, untrusted fingerprint refused, duplicate name refused, keep-alives, TLS off)
 
 Results go to the console and `selftest-result.txt`. The exit code is 0 if everything passes.
 

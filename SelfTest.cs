@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Drawing.Imaging;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -27,7 +28,7 @@ namespace KvmLite
 
         public static int Run()
         {
-            foreach (var t in new Action[] { NetTests, LayoutTests, PackageTests, GeoTests })
+            foreach (var t in new Action[] { NetTests, LayoutTests, PackageTests, GeoTests, DeskflowWireTests, DeskflowLinkTests })
             {
                 try { t(); }
                 catch (Exception ex) { Check(false, t.Method.Name + " crashed: " + ex); }
@@ -200,6 +201,103 @@ namespace KvmLite
             Check(p.X == 1 && Math.Abs(p.Y - 539) <= 1, "entry point lands halfway down the left edge");
             Check(Geo.Clamp(new Point(5000, -20)) == new Point(3839, 0), "off-screen points clamp onto the desktop");
             Check(Geo.InCorner(new Point(3835, 5), 20) && !Geo.InCorner(new Point(3835, 500), 20), "corner dead zones are detected");
+        }
+
+        // ---------------------------------------------------------------- Deskflow compatibility
+        static string Hex(byte[] b) { return BitConverter.ToString(b); }
+
+        static void DeskflowWireTests()
+        {
+            // byte layouts copied from Deskflow's protocol reference
+            Check(Hex(new DfOut("CINN").U16(400).U16(300).U32(1).U16(0).Bytes) == Hex(Encoding.ASCII.GetBytes("CINN").Concat(new byte[] { 1, 0x90, 1, 0x2C, 0, 0, 0, 1, 0, 0 }).ToArray()), "Deskflow: CINN bytes match the reference");
+            Check(Hex(new DfOut("DMRM").U16(10).U16(-10).Bytes) == Hex(Encoding.ASCII.GetBytes("DMRM").Concat(new byte[] { 0, 0x0A, 0xFF, 0xF6 }).ToArray()), "Deskflow: negative moves encode as the reference shows");
+            Check(Hex(new DfOut("Barrier").U16(1).U16(6).Bytes) == Hex(Encoding.ASCII.GetBytes("Barrier").Concat(new byte[] { 0, 1, 0, 6 }).ToArray()), "Deskflow: hello is 'Barrier' + version");
+            var dclp = new DfOut("DCLP").U8(0).U32(1).U8(0).Str(Encoding.ASCII.GetBytes("Hello World")).Bytes;
+            Check(Hex(dclp) == Hex(Encoding.ASCII.GetBytes("DCLP").Concat(new byte[] { 0, 0, 0, 0, 1, 0, 0, 0, 0, 0x0B }).Concat(Encoding.ASCII.GetBytes("Hello World")).ToArray()), "Deskflow: DCLP bytes match the reference");
+
+            byte[] dib;
+            using (var bmp = new Bitmap(3, 2)) { bmp.SetPixel(1, 1, Color.Red); dib = DfClipboard.ImageToDib(bmp); }
+            var m = DfClipboard.Marshal(new DfClip { Text = "line1\r\nline2 ünï", Html = "<b>x</b>", Dib = dib });
+            var r = new DfIn(m, false);
+            Check(r.U32() == 3 && r.U32() == 0 && r.U32() == Encoding.UTF8.GetByteCount("line1\nline2 ünï"), "Deskflow: clipboard uses format ids and LF line ends");
+            var back = DfClipboard.Unmarshal(m);
+            Check(back.Text == "line1\r\nline2 ünï" && back.Html == "<b>x</b>" && back.Dib.SequenceEqual(dib), "Deskflow: clipboard text, HTML and picture survive a round trip");
+            using (var img = DfClipboard.DibToImage(dib)) Check(img.Width == 3 && ((Bitmap)img).GetPixel(1, 1).ToArgb() == Color.Red.ToArgb(), "Deskflow: a picture comes back with the right pixels");
+            string cf = DfClipboard.WrapCfHtml("<i>hé</i>");
+            Check(DfClipboard.Fragment(cf) == "<i>hé</i>", "Deskflow: Windows HTML clipboard format converts both ways");
+
+            Check(DfKeys.ToKeyId(0x0D, 0x1C, false, false, false, false) == 0xEF0D && DfKeys.ToKeyId(0x0D, 0x1C, true, false, false, false) == 0xEF8D, "Deskflow: Enter and keypad Enter map to their key ids");
+            Check(DfKeys.ToKeyId(0x74, 0x3F, false, false, false, false) == 0xEFC2 && DfKeys.ToKeyId(0xA0, 0x2A, false, false, false, false) == 0xEFE1, "Deskflow: F5 and left Shift map to their key ids");
+            uint a = DfKeys.ToKeyId(0x41, 0x1E, false, false, false, false), A = DfKeys.ToKeyId(0x41, 0x1E, false, true, false, false);
+            Check(a == 'a' && A == 'A', "Deskflow: letters are sent as characters, Shift gives capitals (got " + a + "/" + A + ")");
+            var t1 = DfKeys.FromKeyId(0xEF51); var t2 = DfKeys.FromKeyId('a'); var t3 = DfKeys.FromKeyId(0x263A);
+            Check(t1 != null && t1.Vk == 0x25 && t2 != null && t2.Vk == 0x41 && t2.Char && !t2.Shift && t3 != null && t3.Unicode, "Deskflow: incoming key ids map to Windows keys, or typed as a character when no key exists ("
+                + (t1 == null ? "null" : t1.Vk.ToString()) + "/" + (t2 == null ? "null" : t2.Vk + " " + t2.Char + " " + t2.Shift) + "/" + (t3 == null ? "null" : t3.Unicode.ToString()) + ")");
+        }
+
+        static void DeskflowLinkTests()
+        {
+            var cert = DfTls.LoadOrCreate();
+            string mine = DfTls.Fingerprint(cert);
+            Func<string, string, bool> trustMine = (who, fp) => fp == mine;
+            const int port = 39300;
+            DfServerHost host = null; DfClientLink cl = null, bad = null, dup = null, plainC = null; DfServerHost plainH = null;
+            try
+            {
+                host = new DfServerHost(port, cert, trustMine, 64 << 20);
+                DfScreen scr = null; bool down = false; byte[] fromScreen = null;
+                host.ScreenState += (s, up) => { if (up) scr = s; else down = true; };
+                host.ClipboardFromScreen += (s, d) => fromScreen = d;
+
+                var got = new List<string>(); byte[] toClient = null;
+                cl = new DfClientLink("127.0.0.1", port, "MacBook", cert, trustMine, () => new Rectangle(0, 0, 1920, 1080), () => new Point(5, 5), 64 << 20);
+                cl.Enter += (x, y, mk) => { lock (got) got.Add("enter " + x + " " + y + " " + mk); };
+                cl.Leave += () => { lock (got) got.Add("leave"); };
+                cl.MoveAbs += (x, y) => { lock (got) got.Add("move " + x + " " + y); };
+                cl.MoveRel += (x, y) => { lock (got) got.Add("rel " + x + " " + y); };
+                cl.Button += (b, d) => { lock (got) got.Add("button " + b + " " + d); };
+                cl.Wheel += (x, y) => { lock (got) got.Add("wheel " + x + " " + y); };
+                cl.Key += (k, id, mk, b, n) => { lock (got) got.Add(k + " " + id + " " + mk + " " + b + " " + n); };
+                cl.Clipboard += d => toClient = d;
+
+                Check(WaitFor(() => cl.Connected && scr != null, 8000), "Deskflow: a client joins over TLS (handshake, screen info, options)");
+                if (scr == null) return;
+                Check(scr.Name == "MacBook" && scr.Rect == new Rectangle(0, 0, 1920, 1080), "Deskflow: the server learns the screen's name and size");
+
+                scr.Enter(100, 200, 0x1000); scr.MoveAbs(-5, 7); scr.MoveRel(3, -4); scr.Button(3, true); scr.Button(3, false); scr.Wheel(0, -120);
+                scr.KeyDown(0x61, 1, 30); scr.KeyRepeat(0x61, 1, 2, 30); scr.KeyUp(0x61, 1, 30);
+                string[] want = { "enter 100 200 4096", "move -5 7", "rel 3 -4", "button 3 True", "button 3 False", "wheel 0 -120", "down 97 1 30 1", "repeat 97 1 30 2", "up 97 1 30 1" };
+                Check(WaitFor(() => { lock (got) return got.Count >= want.Length; }, 4000) && got.Take(want.Length).SequenceEqual(want), "Deskflow: enter, moves, buttons, wheel and keys arrive intact (" + string.Join(", ", got) + ")");
+
+                var bigText = new string('x', 1200 * 1024) + "end";   // forces three 512 KB chunks
+                cl.SetClipboard(DfClipboard.Marshal(new DfClip { Text = bigText }));
+                Thread.Sleep(200);
+                scr.Leave();
+                Check(WaitFor(() => fromScreen != null, 8000) && DfClipboard.Unmarshal(fromScreen).Text == bigText, "Deskflow: a 1.2 MB clipboard goes from the screen to the server when the pointer leaves");
+                scr.Clipboard(DfClipboard.Marshal(new DfClip { Text = "from server" }));
+                Check(WaitFor(() => toClient != null, 4000) && DfClipboard.Unmarshal(toClient).Text == "from server", "Deskflow: the server's clipboard reaches the screen");
+
+                bad = new DfClientLink("127.0.0.1", port, "Untrusting", cert, (w, fp) => false, () => new Rectangle(0, 0, 800, 600), () => Point.Empty, 1 << 20);
+                dup = new DfClientLink("127.0.0.1", port, "macbook", cert, trustMine, () => new Rectangle(0, 0, 800, 600), () => Point.Empty, 1 << 20);
+                Thread.Sleep(2500);
+                Check(!bad.Connected && host.Screens.Length == 1, "Deskflow: a client that does not trust the server's fingerprint does not connect");
+                Check(!dup.Connected, "Deskflow: a second screen with the same name is refused");
+                bad.Dispose(); bad = null; dup.Dispose(); dup = null;
+
+                Thread.Sleep(10000);
+                Check(cl.Connected && host.Screens.Length == 1, "Deskflow: the link stays up for 10 s on keep-alives");
+
+                plainH = new DfServerHost(port + 1, null, trustMine, 1 << 20);
+                plainC = new DfClientLink("127.0.0.1", port + 1, "Linux", null, trustMine, () => new Rectangle(0, 0, 1280, 720), () => Point.Empty, 1 << 20);
+                Check(WaitFor(() => plainC.Connected && plainH.Screens.Length == 1, 5000), "Deskflow: works with TLS turned off too");
+
+                cl.Dispose(); cl = null;
+                Check(WaitFor(() => down && host.Screens.Length == 0, 5000), "Deskflow: the server notices when a screen disconnects");
+            }
+            finally
+            {
+                foreach (var l in new DfLink[] { cl, bad, dup, plainC, host, plainH }) if (l != null) l.Dispose();
+            }
         }
     }
 }
