@@ -212,7 +212,16 @@ namespace KvmLite
         // legacy v1 two-PC setting, migrated into the layout
         public string LegacyEdge = "";
 
-        static string PortablePath { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "KvmLite.ini"); } }
+        // an admin-installed copy (Program Files) keeps settings in the user's AppData; a portable copy keeps them beside the exe
+        public static bool Installed
+        {
+            get
+            {
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                return AppDomain.CurrentDomain.BaseDirectory.StartsWith(pf, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        static string PortablePath { get { return Installed ? AppDataPath : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "KvmLite.ini"); } }
         static string AppDataPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KvmLite", "KvmLite.ini"); } }
 
         public static Settings Load()

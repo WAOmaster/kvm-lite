@@ -188,7 +188,8 @@ namespace KvmLite
                        "  Ctrl+Alt+F1..F8 - jump to PC 1..8 (numbers on the Screens tab)\r\n" +
                        "  Ctrl+Alt+Shift+S - keep the pointer on the current screen    Ctrl+Alt+Shift+G - game mode\r\n" +
                        "  Ctrl+Alt+Shift+L - lock all PCs\r\n" +
-                       (IsAdmin ? "Admin mode: admin windows can be controlled too." : "Normal mode (no admin): admin windows, UAC prompts and the lock screen can't be controlled.")
+                       (IsAdmin ? "Admin mode: admin windows can be controlled too. (Dragging files across screens is blocked by Windows in this mode - use copy/paste.)"
+                                : "Normal mode (no admin): admin windows, UAC prompts and the lock screen can't be controlled. See install-admin.cmd.")
             });
             page.Controls.Add(t);
             return page;
@@ -270,7 +271,8 @@ namespace KvmLite
             Head("Other");
             Chk("Keep this PC awake while I'm working on another PC", cfg.KeepAwake, v => cfg.KeepAwake = v);
             Chk("Connect automatically when opened", cfg.AutoStart, v => cfg.AutoStart = v);
-            Chk("Start with Windows", StartWithWindows, v => StartWithWindows = v);
+            if (Settings.Installed) Span(t, new Label { Text = "Starts with Windows automatically (admin install).", AutoSize = true });
+            else Chk("Start with Windows", StartWithWindows, v => StartWithWindows = v);
             Chk("Start hidden in the tray", cfg.StartHidden, v => cfg.StartHidden = v);
 
             page.Controls.Add(t);
@@ -590,7 +592,9 @@ namespace KvmLite
             if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run();
             Native.RestoreCursor();   // in case a previous run ended while the pointer was hidden
             bool created;
-            using (var mutex = new System.Threading.Mutex(true, "Local\\KvmLite." + AppDomain.CurrentDomain.BaseDirectory.ToLowerInvariant().GetHashCode().ToString("x"), out created))
+            using (var mutex = new System.Threading.Mutex(true, Environment.GetEnvironmentVariable("KVMLITE_MULTI") == "1"
+                                 ? "Local\\KvmLite." + AppDomain.CurrentDomain.BaseDirectory.ToLowerInvariant().GetHashCode().ToString("x")
+                                 : "Local\\KvmLite.single", out created))
             {
                 if (!created) { MessageBox.Show("KvmLite is already running (look in the tray)."); return 1; }
                 Native.SetDpiAware();
