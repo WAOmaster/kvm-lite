@@ -29,13 +29,14 @@ namespace KvmLite
                 Exec("schtasks", "/end /tn KvmLite");
                 Exec("schtasks", "/delete /tn KvmLite /f");
                 int me = Process.GetCurrentProcess().Id;
-                foreach (var p in Process.GetProcessesByName("KvmLite").Where(p => p.Id != me)) try { p.Kill(); p.WaitForExit(3000); } catch { }
-                Exec("netsh", "advfirewall firewall delete rule name=KvmLite");
+                foreach (var p in Process.GetProcessesByName("KvmLite").Where(p => p.Id != me))   // only the installed copy, never a portable one
+                    try { if (string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); } } catch { }
+                Exec("netsh", "advfirewall firewall delete rule name=KvmLite program=\"" + exe + "\"");   // only ours: Windows names its own prompt rules for the portable copy "kvmlite" too
                 return 0;
             }
             if (a.Length < 4 || a[1] != "install") return 2;
 
-            Exec("netsh", "advfirewall firewall delete rule name=KvmLite");
+            Exec("netsh", "advfirewall firewall delete rule name=KvmLite program=\"" + exe + "\"");   // only ours: Windows names its own prompt rules for the portable copy "kvmlite" too
             if (Exec("netsh", "advfirewall firewall add rule name=KvmLite dir=in action=allow program=\"" + exe + "\" enable=yes profile=private,domain") != 0) return 3;
 
             if (a[3] != "task") return 0;

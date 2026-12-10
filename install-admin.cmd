@@ -29,7 +29,7 @@ if exist KvmLite.ini if not exist "%APPDATA%\KvmLite\KvmLite.ini" (
   copy /y KvmLite.ini "%APPDATA%\KvmLite\KvmLite.ini" >nul
 )
 
-netsh advfirewall firewall delete rule name="KvmLite" >nul 2>&1
+netsh advfirewall firewall delete rule name="KvmLite" program="%DEST%\KvmLite.exe" >nul 2>&1
 netsh advfirewall firewall add rule name="KvmLite" dir=in action=allow program="%DEST%\KvmLite.exe" enable=yes profile=private,domain >nul || goto :fail
 
 schtasks /create /tn "KvmLite" /tr "\"%DEST%\KvmLite.exe\" --tray" /sc onlogon /ru "%TASKUSER%" /it /rl highest /f >nul || goto :fail
