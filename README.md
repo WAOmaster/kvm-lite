@@ -107,6 +107,8 @@ Windows has to let other PCs connect in on port 24800. Allowing that needs an ad
 
 **What works with Deskflow PCs:** mouse, keyboard (letters are sent as characters, so different keyboard layouts work), wheel, Caps/Num Lock, and clipboard text, formatted text (HTML) and pictures. TLS encryption with fingerprint checks is on by default. Turn it off only if Deskflow has it off.
 
+Tested against the official Deskflow 1.27.0 in both roles, with TLS on and off: handshake, keep-alives, mouse moves, wheel, clipboard both ways, and switching at the screen edge.
+
 **What doesn't:**
 - Copying or dragging files to or from Deskflow PCs. Deskflow itself doesn't support it.
 - A Deskflow PC can only be reached from the KvmLite PC it is connected to.

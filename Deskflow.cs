@@ -702,7 +702,7 @@ namespace KvmLite
         {
             running = false;
             var w = wire;
-            if (w != null) { try { w.Send(new DfOut("CBYE")); } catch { } w.Dispose(); }
+            if (w != null) w.Dispose();   // only a server sends CBYE; Deskflow logs it as an error from a client
         }
     }
 }
