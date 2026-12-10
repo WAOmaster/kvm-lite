@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KvmLite MSI (WiX 3). Build with build-msi.cmd. Needs admin to install; the portable KvmLite.exe never does. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="KvmLite" Language="1033" Version="$(var.Version)" Manufacturer="KvmLite" UpgradeCode="6B1F3C2E-8D4A-4E7B-9A51-2C7E0F4D9B13">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"
+             Description="KvmLite - share one mouse, keyboard and clipboard between PCs" />
+    <MajorUpgrade DowngradeErrorMessage="A newer KvmLite is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/WAOmaster/kvm-lite" />
+    <Property Id="ARPCOMMENTS" Value="Settings in %APPDATA%\KvmLite are kept when you uninstall." />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <UIRef Id="WixUI_FeatureTree" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="KvmLite" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="App" Guid="*" Win64="yes">
+        <File Id="KvmLiteExe" Source="..\KvmLite.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="KvmLite" WorkingDirectory="INSTALLFOLDER"
+                    Description="Share one mouse, keyboard and clipboard between PCs" Advertise="yes" />
+        </File>
+        <File Id="Readme" Source="..\README.md" />
+        <File Id="License" Source="..\LICENSE" Name="LICENSE.txt" />
+      </Component>
+      <Component Id="AutoStartFlag" Guid="*" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\KvmLite" Name="AdminAutoStart" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="KvmLite" Level="1" Absent="disallow" AllowAdvertise="no" Display="expand"
+             Description="The program, a Start menu shortcut, and a firewall rule for private and work networks so other PCs can always connect.">
+      <ComponentRef Id="App" />
+      <Feature Id="AutoStart" Title="Start at sign-in with admin rights" Level="1" AllowAdvertise="no"
+               Description="Starts KvmLite in the tray every time you sign in, with admin rights, so it can also control admin windows.">
+        <ComponentRef Id="AutoStartFlag" />
+      </Feature>
+    </Feature>
+
+    <!-- firewall rule + sign-in task, done by KvmLite.exe itself (same steps as install-admin.cmd) -->
+    <CustomAction Id="SetupRollback" FileKey="KvmLiteExe" ExeCommand="--msi-setup uninstall" Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="SetupWithTask" FileKey="KvmLiteExe" ExeCommand="--msi-setup install [UserSID] task" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="SetupNoTask" FileKey="KvmLiteExe" ExeCommand="--msi-setup install [UserSID] notask" Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="SetupRemove" FileKey="KvmLiteExe" ExeCommand="--msi-setup uninstall" Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="SetupRemove" Before="RemoveFiles">REMOVE~="ALL"</Custom>
+      <Custom Action="SetupRollback" After="InstallFiles">NOT REMOVE~="ALL"</Custom>
+      <Custom Action="SetupWithTask" After="SetupRollback">NOT REMOVE~="ALL" AND (&amp;AutoStart=3 OR (!AutoStart=3 AND NOT &amp;AutoStart=2))</Custom>
+      <Custom Action="SetupNoTask" After="SetupWithTask">NOT REMOVE~="ALL" AND NOT (&amp;AutoStart=3 OR (!AutoStart=3 AND NOT &amp;AutoStart=2))</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

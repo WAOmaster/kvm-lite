@@ -636,6 +636,7 @@ namespace KvmLite
         static int Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run();
+            if (args.Length > 0 && args[0] == "--msi-setup") return MsiSetup.Run(args);
             Native.RestoreCursor();   // in case a previous run ended while the pointer was hidden
             bool created;
             using (var mutex = new System.Threading.Mutex(true, Environment.GetEnvironmentVariable("KVMLITE_MULTI") == "1"

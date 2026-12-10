@@ -1,3 +1,6 @@
 KvmLite.exe
 KvmLite.ini
 selftest-result.txt
+*.msi
+*.wixpdb
+installer/obj/

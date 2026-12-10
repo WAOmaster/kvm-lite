@@ -68,6 +68,8 @@ Run `install-admin.cmd`. It asks Windows for admin rights once, then:
 
 `uninstall-admin.cmd` removes all of it. Your settings are kept.
 
+**Or use the MSI installer** (`KvmLite-2.1.0.msi`), which does the same with a normal setup wizard. Untick "Start at sign-in with admin rights" if you only want the program, Start menu shortcut and firewall rule. Remove it from Settings -> Apps like any program; your settings are kept. It can also be pushed to many PCs silently: `msiexec /i KvmLite-2.1.0.msi /qn` (add `ADDLOCAL=Main` to skip the sign-in task). Build it yourself with `build-msi.cmd` (needs the free [WiX Toolset 3.14](https://github.com/wixtoolset/wix3/releases)). The MSI is not code-signed, so Windows SmartScreen may warn the first time: click "More info" -> "Run anyway".
+
 What still can't be controlled, even with the admin install:
 
 - **UAC prompts, the lock screen and the sign-in screen.** These run on Windows' secure desktop, which only a program running as a system service can reach (that's how Mouse Without Borders' "service mode" works). A system-level program that accepts input over the network is a big security risk, so it isn't included yet.
