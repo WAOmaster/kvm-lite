@@ -4,6 +4,8 @@ Share one mouse, keyboard, clipboard and files across up to 8 Windows PCs. You d
 
 Push the pointer off the edge of one screen and it appears on the next PC. Copy on one PC and paste on another, whether it's text, formatted text, pictures or files. Drag files from one screen to another.
 
+**Download:** [latest release](https://github.com/WAOmaster/kvm-lite/releases/latest). Get `KvmLite.exe` (portable, no admin) or `KvmLite-2.1.0.msi` (installer, needs admin).
+
 ## Why another one?
 
 Deskflow, Input Leap and Barrier need an admin install and a Windows service. Mouse Without Borders and ShareMouse need other PCs to be able to connect in through the firewall, and on a locked-down PC only an admin can allow that. KvmLite is for PCs where you have no admin rights. If you do have admin, an optional install unlocks a few extras (see below).
