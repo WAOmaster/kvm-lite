@@ -4,7 +4,7 @@ Share one mouse, keyboard, clipboard and files across up to 8 Windows PCs. You d
 
 Push the pointer off the edge of one screen and it appears on the next PC. Copy on one PC and paste on another, whether it's text, formatted text, pictures or files. Drag files from one screen to another.
 
-**Download:** [latest release](https://github.com/WAOmaster/kvm-lite/releases/latest). Get `KvmLite.exe` (portable, no admin) or `KvmLite-2.1.0.msi` (installer, needs admin).
+**Download:** [latest release](https://github.com/WAOmaster/kvm-lite/releases/latest). Get `KvmLite.exe` (portable, no admin), `KvmLite-2.1.0-user.msi` (installer for just you, no admin) or `KvmLite-2.1.0.msi` (installer for all users, needs admin).
 
 ## Why another one?
 

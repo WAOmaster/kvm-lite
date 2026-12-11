@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KvmLite per-user MSI (WiX 3): installs for the signed-in user only, into %LOCALAPPDATA%\Programs\KvmLite. No admin rights needed. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="KvmLite (just me)" Language="1033" Version="$(var.Version)" Manufacturer="KvmLite" UpgradeCode="0E8B5A71-3C2D-4F96-B4A8-71D2C95E6F40">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
+             Description="KvmLite - share one mouse, keyboard and clipboard between PCs (no admin)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer KvmLite is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/WAOmaster/kvm-lite" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open KvmLite now" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#KvmLiteExe]" />
+    <CustomAction Id="LaunchApp" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <UI>
+      <UIRef Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApp">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed</Publish>
+    </UI>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="KvmLite" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="App" Guid="9C4E2A17-5B83-4D61-A0F2-3E7B8D14C925">
+        <File Id="KvmLiteExe" Source="..\KvmLite.exe" />
+        <File Id="Readme" Source="..\README.md" />
+        <File Id="License" Source="..\LICENSE" Name="LICENSE.txt" />
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="KvmLite" Target="[#KvmLiteExe]" WorkingDirectory="INSTALLFOLDER"
+                  Description="Share one mouse, keyboard and clipboard between PCs" />
+        <RemoveFolder Id="RemoveUserPrograms" Directory="UserPrograms" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\KvmLite\UserInstall" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="KvmLite" Level="1">
+      <ComponentRef Id="App" />
+    </Feature>
+  </Product>
+</Wix>
